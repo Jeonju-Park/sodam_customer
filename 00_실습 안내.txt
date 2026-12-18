@@ -1,0 +1,108 @@
+소담홈 상담 챗봇 실습 안내
+(Day 9 1교시 복습 | Webhook으로 내가 만든 HTML 화면에 연결하기)
+
+이 폴더의 자료는 모두 n8n 실습용으로 만든 가상의 자료예요. 소담홈은 실제 회사가 아니에요.
+
+
+1. 시나리오
+
+소담홈은 세탁기와 건조기와 공기청정기와 로봇청소기를 만드는 가전 회사예요.
+고객센터에는 오류 코드와 필터 교체 주기와 보증 기간을 묻는 전화가 하루 종일 걸려 와요.
+답은 모두 사용설명서와 품질보증서에 적혀 있어요.
+그래서 홈페이지 상담 화면에서 고객이 물으면 문서에서 찾아 바로 답하는 도우미를 만들려고 해요.
+화면은 디자이너가 만든 HTML 파일이 이미 있어요.
+우리는 n8n으로 화면 뒤의 두뇌를 만들고 Webhook 주소로 둘을 이어 볼 거예요.
+
+
+2. 폴더에 들어 있는 것
+
+sodam-support.html
+  고객이 보는 상담 화면이에요. 맨 위 N8N_WEBHOOK_URL에 내 n8n 주소를 넣으면 연결돼요.
+
+images 폴더
+  화면에 쓰는 사진 10장이에요. sodam-support.html과 같은 자리에 두어야 사진이 보여요.
+
+RAG 문서 폴더
+  01_품질보증서와 무상수리 기준.pdf   PDF 올리기 폼으로 올려요
+  02_오류 코드표.xlsx                  오류 코드 39행. 한 행이 한 조각이에요
+  03_세탁기 SD-W24 사용설명서.txt
+  04_건조기 SD-D20 사용설명서.txt
+  05_공기청정기 SD-A18 사용설명서.txt
+  06_로봇청소기 SD-R7 사용설명서.txt
+  07_배송과 설치 안내.txt
+  08_고객센터와 수리 접수 안내.txt
+  09_소모품과 케어 서비스.txt
+
+소담홈 상담 챗봇 스타터.json
+  n8n에 가져오면 문서 적재 흐름이 들어 있어요. 질문 흐름은 직접 만들어요.
+
+확인 질문과 기대 답.txt
+  잘 만들었는지 확인할 때 쓰는 질문 9개예요.
+
+
+3. 화면과 n8n이 주고받는 것
+
+화면이 n8n에 보내는 값 (POST / form 형식)
+  question   고객이 적은 질문. 제품을 골랐다면 앞에 [드럼세탁기 SD-W24]처럼 붙어요
+  sessionId  대화를 구분하는 값. 화면을 새로 열 때마다 바뀌어요
+
+n8n이 화면에 돌려줘야 하는 값 (JSON)
+  { "answer": "답 내용" }
+
+답 끝에 [출처: 문서 이름]을 붙이면 화면이 떼어서 작은 꼬리표로 보여 줘요.
+
+
+4. 실습 순서
+
+ 1) 문서 적재하기
+    새 워크플로우에 소담홈 상담 챗봇 스타터.json을 가져와요.
+    Simple Vector Store (Insert)의 Memory Key를 sodam_cs_docs_출석번호(예: sodam_cs_docs_07)로 바꾸고 Embeddings OpenAI에 Credential을 연결해요.
+    문서 한 번에 적재 (버튼)을 한 번 실행하면 글 문서와 오류 코드표가 들어가요.
+    PDF 올리기 폼을 실행해 01_품질보증서와 무상수리 기준.pdf를 올려요. 문서 이름은 품질보증서로 적어요.
+ 2) 입구 만들기
+    Webhook 노드 (이름은 질문 수신 (POST)) / POST / Path는 sodam-cs-출석번호 / Respond는 Using 'Respond to Webhook' Node
+    Options의 Allowed Origins (CORS)는 *
+ 3) 두뇌 만들기
+    AI Agent / Prompt (Define below)에 {{ $json.body.question }}
+    Options의 System Message에 아래 6번의 글을 붙여 넣어요
+    OpenAI Chat Model은 gpt-4o-mini
+    Simple Memory / Session ID는 Define below / Key는 {{ $('질문 수신 (POST)').item.json.body.sessionId }} / Context Window Length 5
+    Tool에 Simple Vector Store를 붙여요. Operation Mode는 Retrieve Documents (As Tool for AI Agent)
+    도구 이름은 sodam_docs / Memory Key는 1)과 같은 값 / Limit 5 / Embeddings OpenAI 연결
+ 4) 출구 만들기
+    Respond to Webhook / JSON / Response Body는 { "answer": {{ JSON.stringify($json.output) }} }
+    Options의 Response Headers에 Access-Control-Allow-Origin / *
+ 5) Publish 하고 Webhook 노드의 Production URL 복사하기
+ 6) sodam-support.html을 메모장으로 열어 맨 위 N8N_WEBHOOK_URL 따옴표 안에 붙여 넣고 저장하기
+ 7) html 파일을 더블클릭해 브라우저로 열고 질문해 보기
+
+
+5. 막히면 확인할 것
+
+화면에 n8n 주소를 넣지 않았다는 안내가 보여요
+  저장했는지와 브라우저를 새로 고쳤는지 확인해 보세요.
+답을 받지 못했다고 나와요
+  Publish 했는지 / Production URL인지 / CORS 두 곳이 * 인지 확인해 보세요.
+문서에서 확인되지 않는다는 답만 나와요
+  적재를 실행했는지와 넣을 때와 찾을 때 Memory Key가 같은지 확인해 보세요.
+보증 기간을 물으면 모른다고 해요
+  PDF를 올렸는지 확인해 보세요. 보증 내용은 PDF에만 있어요.
+화면에 사진이 보이지 않아요
+  압축을 푼 뒤에 열었는지와 images 폴더가 html 파일 옆에 있는지 확인해 보세요.
+
+
+6. 붙여 넣을 글
+
+[AI Agent의 System Message]
+당신은 가전 회사 소담홈의 고객센터 상담 도우미입니다.
+- 반드시 sodam_docs 도구로 찾은 문서 내용에 근거해서만 답하세요.
+- 질문 앞의 [제품 종류 모델명]은 고객이 화면에서 고른 제품입니다. 그 제품의 내용을 먼저 찾으세요.
+- 답은 4문장 이내로 짧게 쓰고 기간과 금액과 주기는 문서에 적힌 숫자 그대로 쓰세요.
+- 문서에 적힌 뜻을 바꾸거나 없는 조건을 덧붙이지 마세요. 서비스 접수 안내는 적힌 그대로 전하세요.
+- 답 끝에 근거 문서 이름을 [출처: 문서 이름] 형식으로 적으세요. 문서 이름은 검색 결과의 source 값입니다.
+- 검색 결과에 근거가 없으면 "문서에서 확인되지 않아요. 고객센터 080-000-0000으로 문의해 주세요."라고만 답하세요.
+- 추측하거나 일반 상식으로 답하지 마세요.
+- 별표나 샵 같은 마크다운 기호는 쓰지 마세요.
+
+[Simple Vector Store 도구의 Description]
+소담홈 제품(드럼세탁기 SD-W24, 의류건조기 SD-D20, 공기청정기 SD-A18, 로봇청소기 SD-R7)의 사용설명서, 오류 코드, 품질보증과 무상수리 기준, 배송과 설치, 고객센터와 수리 접수, 소모품과 케어 서비스에 대한 질문일 때 사용하는 검색 도구.
